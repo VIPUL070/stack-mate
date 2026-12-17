@@ -122,6 +122,10 @@ public/    Static assets
 src/       Application source (app routes, components, server logic)
 ```
 
+## Security
+
+Automated test (npm test): a user who is not a member of a project cannot query its code through askQuestion; the call is rejected before any embedding, database read or LLM call.
+
 ## Deployment
 
 StackMate deploys to any platform that supports Next.js, such as Vercel. Set the same environment variables in your hosting dashboard, run `npx prisma migrate deploy` against your production database, and point your Clerk and Razorpay configuration at the production domain.

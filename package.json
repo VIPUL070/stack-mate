@@ -7,7 +7,10 @@
     "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint",
-    "postinstall": "prisma skills sync || exit 0"
+    "postinstall": "prisma skills sync || exit 0",
+    "test": "vitest",
+    "test:run": "vitest run",
+    "test:db:sync": "dotenv -e .env.test -- prisma migrate deploy && prisma generate"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.85",
@@ -73,6 +76,8 @@
     "eslint-config-next": "16.3.5",
     "pg": "^8.23.0",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
   }
 }

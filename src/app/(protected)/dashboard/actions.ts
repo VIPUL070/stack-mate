@@ -5,11 +5,20 @@ import { generateEmbedding } from '@/lib/gemini';
 import { db } from '@/server/db';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { generateLimiter } from '@/lib/utils';
+import { auth } from '@clerk/nextjs/server';
+import { assertProjectAccess } from '@/server/auth/project-access';
 
 const google = createGoogleGenerativeAI({ apiKey: process.env.GEMINI_API_KEY });
 
 export async function askQuestion(question: string, projectId: string) {
     try {
+
+        const { userId } = await auth()
+        if(!userId){
+            throw new Error("Unauthorized")
+        }
+
+        await assertProjectAccess(db, projectId, userId)
         // 1. Check rate limit & generate embedding (Request 1)
         const queryVector = await generateEmbedding(question);
 
