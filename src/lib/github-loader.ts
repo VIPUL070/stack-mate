@@ -9,6 +9,18 @@ const octokit = new Octokit({
     auth: process.env.GITHUB_TOKEN,
 });
 
+export const getDefaultBranch = async (
+  githubUrl: string,
+): Promise<string> => {
+  const { owner, repo } = parseGithubUrl(githubUrl);
+  const { data } = await octokit.rest.repos.get({
+    owner,
+    repo,
+  });
+
+  return data.default_branch || "main";
+};
+
 export const getFileCount = async (path:string, octokit:Octokit, owner:string, repo:string, acc:number = 0) => {
   try {
     const { data } = await octokit.rest.repos.getContent({
@@ -80,10 +92,12 @@ export const loadGithubRepo = async (githubUrl: string, githubToken?: string) =>
     if (!githubUrl) {
         throw new Error("GitHub URL is required");
     }
+
+    const defaultBranch = await getDefaultBranch(githubUrl)
     try {
         const loader = new GithubRepoLoader(githubUrl, {
             accessToken: githubToken || "",
-            branch: "main",
+            branch: defaultBranch,
             recursive: true,
             unknown: 'warn',
             maxConcurrency: 5

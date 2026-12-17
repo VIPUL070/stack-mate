@@ -2,10 +2,12 @@ import { pollCommit } from "@/lib/github";
 import { createTRPCRouter, protectedProcedure } from "../trpc";
 import { z } from "zod";
 import { checkCredits, indexGithubRepo } from "@/lib/github-loader";
-import { PrismaClient } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
 import { razorpay } from "@/lib/razorpay";
 import crypto from "crypto";
+import { assertProjectAccess } from "@/server/auth/project-access";
+import { PrismaClient } from "@prisma/client";
+import { spendCredits } from "@/server/credits";
 
 const commonSchema = z.object({
     projectId: z.string(),
@@ -54,67 +56,35 @@ const checkCreditSchema = z.object({
     githubToken: z.string().optional()
 })
 
-async function assertProjectAccess(
-    db: PrismaClient,
-    projectId?: string,
-    userId?: string
-) {
-    const project = await db.project.findFirst({
-        where: {
-            id: projectId,
-            deletedAt: null,
-            userToProjects: { some: { userId } },
-        },
-        select: { id: true },
-    });
-
-    if (!project) {
-        throw new TRPCError({
-            code: "NOT_FOUND",
-            message: "Project not found or you don't have access.",
-        });
-    }
-}
 
 export const projectRouter = createTRPCRouter({
 
-    createProject: protectedProcedure.
-        input(projectSchema)
-        .mutation(async ({ ctx, input }) => {
-            const user = await ctx.db.user.findUnique({
-                where: { id: ctx.userId },
-                select: { credits: true }
-            })
-            if (!user) {
-                throw new Error(`User not found.`)
-            }
-            const currCredits = user.credits ?? 0;
-            const fileCount = await checkCredits(input.githubUrl, input.githubToken);
+    createProject: protectedProcedure
+    .input(projectSchema)
+    .mutation(async ({ ctx, input }) => {
+        if (!ctx.userId) {
+            throw new TRPCError({ code: "UNAUTHORIZED" });
+        }
+        const fileCount = await checkCredits(input.githubUrl, input.githubToken);
 
-            if (currCredits < fileCount) {
-                throw new Error(`Unable to create project. Not enough credits.`)
-            }
-            const project = await ctx.db.project.create({
+        return await ctx.db.$transaction(async (tx) => {
+            await spendCredits(tx as PrismaClient, ctx.userId!, fileCount);
+
+            const project = await tx.project.create({
                 data: {
                     name: input.name,
                     githubUrl: input.githubUrl,
                     userToProjects: {
                         create: {
                             userId: ctx.userId!,
-                        }
-                    }
-                }
+                        },
+                    },
+                },
             });
 
-            await ctx.db.user.update(({
-                where: { id: ctx.userId },
-                data: {
-                    credits: { decrement: fileCount }
-                }
-            }))
-
             return project;
-        }),
+        });
+    }),
     indexProject: protectedProcedure
         .input(z.object({ projectId: z.string(), githubUrl: z.string(), githubToken: z.string().optional() }))
         .mutation(async ({ ctx, input }) => {
