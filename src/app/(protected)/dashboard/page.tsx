@@ -2,6 +2,7 @@
 
 import Archive from "@/components/dashboard/archive-button";
 import CommitLogs from "@/components/dashboard/commit-log";
+import IndexProgress from "@/components/dashboard/index-progress";
 import Invite from "@/components/dashboard/invite-button";
 import MeetingCard from "@/components/dashboard/meeting-card";
 import QuestionCard from "@/components/dashboard/question-card";
@@ -44,6 +45,8 @@ const Dashboard = () => {
           <SyncCommit />
         </div>
       </div>
+
+      <IndexProgress />
 
       <div className="mt-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-5">

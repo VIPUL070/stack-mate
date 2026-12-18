@@ -1,16 +1,17 @@
 import { pollCommit } from "@/lib/github";
 import { createTRPCRouter, protectedProcedure } from "../trpc";
 import { z } from "zod";
-import { checkCredits, indexGithubRepo } from "@/lib/github-loader";
+import { planRepo, runBatch } from "@/lib/indexing";
+import { describePlan, MAX_FILES_PER_PROJECT } from "@/lib/indexing-rules";
+import { encryptToken } from "@/lib/token-crypto";
+import { spendCredits } from "@/server/credits";
+import { assertProjectAccess } from "@/server/auth/project-access";
 import { TRPCError } from "@trpc/server";
 import { razorpay } from "@/lib/razorpay";
 import crypto from "crypto";
-import { assertProjectAccess } from "@/server/auth/project-access";
-import { PrismaClient } from "@prisma/client";
-import { spendCredits } from "@/server/credits";
 
 const commonSchema = z.object({
-    projectId: z.string(),
+    projectId: z.string().min(1, "Project ID is required"),
 })
 
 const projectSchema = z.object({
@@ -20,7 +21,7 @@ const projectSchema = z.object({
 })
 
 const commitSchema = z.object({
-    projectId: z.string(),
+    projectId: z.string().min(1, "Project ID is required"),
 })
 
 const outputSchema = z.object({
@@ -56,42 +57,67 @@ const checkCreditSchema = z.object({
     githubToken: z.string().optional()
 })
 
-
 export const projectRouter = createTRPCRouter({
 
-    createProject: protectedProcedure
-    .input(projectSchema)
-    .mutation(async ({ ctx, input }) => {
-        if (!ctx.userId) {
-            throw new TRPCError({ code: "UNAUTHORIZED" });
-        }
-        const fileCount = await checkCredits(input.githubUrl, input.githubToken);
-
-        return await ctx.db.$transaction(async (tx) => {
-            await spendCredits(tx as PrismaClient, ctx.userId!, fileCount);
-
-            const project = await tx.project.create({
-                data: {
-                    name: input.name,
-                    githubUrl: input.githubUrl,
-                    userToProjects: {
-                        create: {
-                            userId: ctx.userId!,
-                        },
+    createProject: protectedProcedure.
+        input(projectSchema)
+        .mutation(async ({ ctx, input }) => {
+            const { plan, defaultBranch, truncated } = await planRepo(input.githubUrl, input.githubToken);
+            if (truncated || plan.overLimit) {
+                throw new TRPCError({
+                    code: "BAD_REQUEST",
+                    message: `Repository is too large for now (limit ${MAX_FILES_PER_PROJECT} indexable files).`,
+                });
+            }
+            const cost = plan.indexable.length;
+            // charge + create in ONE transaction: no project without payment, no payment without project
+            return ctx.db.$transaction(async (tx) => {
+                await spendCredits(tx, ctx.userId!, cost);
+                return tx.project.create({
+                    data: {
+                        name: input.name,
+                        githubUrl: input.githubUrl,
+                        defaultBranch,
+                        githubToken: input.githubToken ? encryptToken(input.githubToken) : null,
+                        filesTotal: cost,
+                        userToProjects: { create: { userId: ctx.userId! } },
                     },
-                },
+                });
             });
+        }),
 
-            return project;
-        });
-    }),
-    indexProject: protectedProcedure
-        .input(z.object({ projectId: z.string(), githubUrl: z.string(), githubToken: z.string().optional() }))
+    indexBatch: protectedProcedure
+        .input(z.object({ projectId: z.string(), onlyFailed: z.boolean().optional() }))
         .mutation(async ({ ctx, input }) => {
             await assertProjectAccess(ctx.db, input.projectId, ctx.userId);
-            await pollCommit(input.projectId);
-            await indexGithubRepo(input.projectId, input.githubUrl, input.githubToken);
+            const result = await runBatch(input.projectId, { userId: ctx.userId!, onlyFailed: input.onlyFailed, db: ctx.db });
+            return result;
+        }),
+
+    startRetryFailed: protectedProcedure
+        .input(z.object({ projectId: z.string() }))
+        .mutation(async ({ ctx, input }) => {
+            await assertProjectAccess(ctx.db, input.projectId, ctx.userId);
+            // retrying costs 1 credit per file again (they were refunded); charged atomically
+            await ctx.db.$transaction(async (tx) => {
+                const refunded = await tx.indexFailure.updateMany({
+                    where: { projectId: input.projectId, refunded: true },
+                    data: { refunded: false },
+                });
+                await spendCredits(tx, ctx.userId!, refunded.count);
+            });
             return { success: true };
+        }),
+
+    getIndexStatus: protectedProcedure
+        .input(z.object({ projectId: z.string() }))
+        .query(async ({ ctx, input }) => {
+            await assertProjectAccess(ctx.db, input.projectId, ctx.userId);
+            const p = await ctx.db.project.findUniqueOrThrow({
+                where: { id: input.projectId },
+                select: { indexStatus: true, filesTotal: true, filesIndexed: true, indexFailures: { select: { fileName: true, reason: true, attempts: true } } },
+            });
+            return p;
         }),
 
     getProjects: protectedProcedure.query(async ({ ctx }) => {
@@ -109,7 +135,6 @@ export const projectRouter = createTRPCRouter({
 
     getCommits: protectedProcedure.input(commitSchema)
         .query(async ({ ctx, input }) => {
-            try {
                 await assertProjectAccess(ctx.db, input.projectId, ctx.userId);
                 return await ctx.db.commit.findMany({
                     where: {
@@ -119,12 +144,6 @@ export const projectRouter = createTRPCRouter({
                         commitDate: "desc"
                     }
                 })
-            } catch (error) {
-                console.error(`Failed to fetch commits for project ${input.projectId}:`, error);
-                throw new Error(
-                    `Failed to fetch commits: ${error instanceof Error ? error.message : "Unknown error"}`
-                );
-            }
         }),
     syncCommits: protectedProcedure.input(commitSchema)
         .mutation(async ({ ctx, input }) => {
@@ -294,6 +313,13 @@ export const projectRouter = createTRPCRouter({
     getTeamMembers: protectedProcedure.input(commonSchema)
         .query(async ({ ctx, input }) => {
             try {
+
+                await assertProjectAccess(
+                    ctx.db,
+                    input.projectId,
+                    ctx.userId
+                );
+                       
                 const project = await ctx.db.project.findUnique({
                     where: { id: input.projectId },
                 });
@@ -458,20 +484,13 @@ export const projectRouter = createTRPCRouter({
         }),
     checkCredits: protectedProcedure.input(checkCreditSchema)
         .mutation(async ({ ctx, input }) => {
-            try {
-                const fileCount = await checkCredits(input.githubUrl, input.githubToken)
-                const userCredits = await ctx.db.user.findUnique({
-                    where: {
-                        id: ctx.userId
-                    },
-                    select: { credits: true }
-                })
-                return { fileCount, userCredits: userCredits?.credits }
-            } catch (error) {
-                console.error(`Failed to check credits`, error);
-                throw new Error(
-                    `Failed to check credits: ${error instanceof Error ? error.message : "Unknown error"}`
-                );
-            }
+            const { plan, truncated } = await planRepo(input.githubUrl, input.githubToken);
+            const u = await ctx.db.user.findUnique({ where: { id: ctx.userId }, select: { credits: true } });
+            return {
+                fileCount: plan.indexable.length,
+                userCredits: u?.credits,
+                summary: describePlan(plan),
+                tooLarge: truncated || plan.overLimit,
+            };
         })
 })

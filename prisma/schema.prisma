@@ -36,8 +36,13 @@ model Project {
   id                   String                @id @default(cuid())
   name                 String
   githubUrl            String
-  defaultBranch        String                @default("main")
   githubToken          String?
+  indexStatus          IndexStatus           @default(NOT_STARTED)
+  defaultBranch        String                @default("main")
+  filesTotal           Int                   @default(0)
+  filesIndexed         Int                   @default(0)
+  indexVersion         Int                   @default(0)
+  indexFailures        IndexFailure[]
   createdAt            DateTime              @default(now())
   updatedAt            DateTime              @updatedAt
   deletedAt            DateTime?
@@ -98,6 +103,8 @@ model SourceCodeEmbedding {
   project          Project                     @relation(fields: [projectId], references: [id], onDelete: Cascade)
   createdAt        DateTime                    @default(now())
   updatedAt        DateTime                    @updatedAt
+
+  @@unique([projectId, fileName])
 }
 
 model Meeting {
@@ -137,4 +144,25 @@ model Order {
   razorpayPaymentId String?     @unique
   createdAt         DateTime    @default(now())
   updatedAt         DateTime    @updatedAt
+}
+
+enum IndexStatus {
+  NOT_STARTED
+  INDEXING
+  READY
+  PARTIAL
+  FAILED
+}
+
+model IndexFailure {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  fileName  String
+  reason    String
+  attempts  Int      @default(1)
+  refunded  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@unique([projectId, fileName])
 }

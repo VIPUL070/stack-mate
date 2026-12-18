@@ -8,7 +8,7 @@ const SYSTEM_PROMPT = `You are an expert programmer, and you are trying to summa
 Summarize the diff concisely in bullet points under 100 words.`;
 
 // Helper: parse retry delay from Gemini 429 errors
-const getRetryDelayMs = (error: any, fallbackMs: number) => {
+export const getRetryDelayMs = (error: any, fallbackMs: number) => {
   const text = String(error?.message ?? "");
   const m = text.match(/retry in ([\d.]+)s/i) ?? text.match(/"retryDelay":\s*"(\d+)s"/);
   return m ? (parseFloat(m[1]!) + 1) * 1000 : Math.max(fallbackMs, 60_000);
@@ -113,4 +113,21 @@ export const generateEmbedding = async (summary: string): Promise<number[]> => {
     }
   }
   throw new Error(lastError instanceof Error ? lastError.message : "Failed to generate embedding.");
+};
+
+/** Like summariseCode but takes plain text and THROWS on error (so withRetry can see it). */
+export const summariseFile = async (path: string, code: string) => {
+  await generateLimiter();
+  const response = await genAI.models.generateContent({
+    model: "gemini-3.5-flash-lite",
+    contents: `You are an intelligent senior software engineer onboarding a junior engineer.
+Explain the purpose of '${path}'. Here is the code:
+\`\`\`
+${code.slice(0, 8000)}
+\`\`\`
+Provide a concise summary under 100 words.`,
+  });
+  const text = response.text?.trim() ?? "";
+  if (!text) throw new Error("Empty summary");
+  return text;
 };

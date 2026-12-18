@@ -90,7 +90,7 @@ const QuestionCard = () => {
           <DialogHeader className="pr-8">
             <div className="flex items-center gap-3">
               <DialogTitle>
-                <Image src="/logo.png" alt="logo" width={32} height={32} />
+                <Image src="/logo.svg" alt="logo" width={32} height={32} />
               </DialogTitle>
               <Button
                 onClick={saveOutput}

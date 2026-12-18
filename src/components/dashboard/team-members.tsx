@@ -13,7 +13,7 @@ const TeamMembers = () => {
       {members?.map((member) => (
         <Image
           key={member.id}
-          src={member.user.imageUrl || "/logo.png"}
+          src={member.user.imageUrl || "/logo.svg"}
           alt={member.user.firstName ?? "member-img"}
           className="w-8 h-8 rounded-full"
           width={30}

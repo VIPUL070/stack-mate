@@ -14,12 +14,37 @@ const CreatePage = () => {
   const { register, handleSubmit, reset } = useForm<CreateFormInput>();
   const createProject = api.project.createProject.useMutation();
   const checkCreditsCount = api.project.checkCredits.useMutation();
-  const indexProject = api.project.indexProject.useMutation();
+  const indexBatch = api.project.indexBatch.useMutation();
   const refetch = useRefetch();
 
   const hasEnoughCredits = checkCreditsCount.data
   ? checkCreditsCount.data.fileCount <= (checkCreditsCount.data.userCredits ?? 0)
   : false;
+
+  // Keep asking the server for the next batch until nothing is left.
+  // Closing the tab is safe: later, call indexBatch again and it resumes.
+  const runIndexing = async (projectId: string, name: string) => {
+    try {
+      let result = await indexBatch.mutateAsync({ projectId });
+      while (result.remaining > 0) {
+        islandToast.loading(`Indexing ${name}...`, {
+          description: `${result.filesIndexed} files done, ${result.remaining} to go`,
+        });
+        result = await indexBatch.mutateAsync({ projectId });
+      }
+      if (result.failed > 0) {
+        islandToast.error("Indexed with some failures", {
+          description: `${result.failed} files failed (credits refunded). Retry them from the project page.`,
+        });
+      } else {
+        islandToast.success("Indexing Complete", { description: `${name} is ready to query.` });
+      }
+    } catch (err) {
+      islandToast.error("Indexing stopped", {
+        description: (err as Error).message || "Press Continue to resume.",
+      });
+    }
+  };
 
   const handleCreateProject = (data: CreateFormInput) => {
     islandToast.loading("Linking Repository...", {
@@ -37,25 +62,7 @@ const CreatePage = () => {
             description: `${data.projectName} created. Starting code indexing...`,
           });
 
-          indexProject.mutate(
-            {
-              projectId: project!.id,
-              githubUrl: data.repoUrl,
-              githubToken: data.githubToken || undefined,
-            },
-            {
-              onSuccess: () => {
-                islandToast.success("Indexing Complete", {
-                  description: `${data.projectName} is fully indexed and ready to query.`,
-                });
-              },
-              onError: (err) => {
-                islandToast.error("Indexing Failed", {
-                  description: err.message || "Could not index repository files.",
-                });
-              },
-            }
-          );
+          void runIndexing(project!.id, data.projectName);
           refetch();
           reset();
           checkCreditsCount.reset();
@@ -118,7 +125,7 @@ function onSubmit(data: CreateFormInput) {
               <div className="mt-4 rounded-md border border-active-primary/30 bg-active-primary/5 p-4 text-active-primary shadow-sm">
                 <div className="flex items-center gap-2">
                   <Info className="size-4"/>
-                  <p className="text-sm">You will be charged <strong>{checkCreditsCount.data?.fileCount}</strong> credits for this repository.</p>
+                  <p className="text-sm">{checkCreditsCount.data?.summary}</p>
                 </div>
                 <p className="text-sm ml-8">You have <strong>{checkCreditsCount.data?.userCredits}</strong> credits remaining.</p>
               </div>

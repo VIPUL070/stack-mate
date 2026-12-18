@@ -1,8 +1,9 @@
 import { Pool } from 'pg'
 import { PrismaPg } from '@prisma/adapter-pg'
 import { PrismaClient } from '@prisma/client'
+import { setDefaultResultOrder } from 'node:dns';
 
-
+setDefaultResultOrder("ipv4first");
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined
   pool: Pool | undefined
@@ -10,8 +11,8 @@ const globalForPrisma = globalThis as unknown as {
 
 const pool = globalForPrisma.pool ?? new Pool({
   connectionString: process.env.DATABASE_URL,
-  max: 20,
-  idleTimeoutMillis: 30000,
+  max: 5,
+  idleTimeoutMillis: 10000,
   connectionTimeoutMillis: 10000,
 })
 const adapter = new PrismaPg(pool)

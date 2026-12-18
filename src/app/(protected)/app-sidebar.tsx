@@ -33,7 +33,7 @@ const AppSidebar = () => {
       <SidebarHeader className="p-2 mb-2 font-semibold">
         <div className="flex items-center gap-2">
           <Link href="/dashboard">
-            <Image src="/logo.png" alt="logo" width={40} height={40} />
+            <Image src="/logo.svg" alt="logo" width={40} height={40} />
           </Link>
           {open && (
             <h1 className="text-xl font-semibold text-primary/80 ">
