@@ -125,6 +125,8 @@ src/       Application source (app routes, components, server logic)
 ## Security
 
 Automated test (npm test): a user who is not a member of a project cannot query its code through askQuestion; the call is rejected before any embedding, database read or LLM call.
+A user who is not a member of a project cannot query or change it. Covered by automated tests, including askQuestion.
+Credits and refunds are atomic and tested with simultaneous requests.
 
 ## Deployment
 

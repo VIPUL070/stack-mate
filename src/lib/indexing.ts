@@ -7,7 +7,7 @@ import { makeOctokit } from "./octokit";
 import { isTransientError, withRetry } from "./retry";
 import { parseGithubUrl } from "./utils";
 import { decryptToken } from "./token-crypto";
-import { refundCredits } from "@/server/credits";
+import { refundFailureOnce } from "@/server/credits";
 
 const BATCH_MS = 45_000; // stay under the host's function time limit
 const BATCH_FILES = 15;
@@ -94,12 +94,8 @@ export async function runBatch(projectId: string, opts: { userId: string; onlyFa
           create: { projectId, fileName: f.path, reason },
           update: { reason, attempts: { increment: 1 } },
         });
-        // refund THIS file's credit once: updateMany reports 1 the first time and 0 after
-        const flipped = await db.indexFailure.updateMany({
-          where: { projectId, fileName: f.path, refunded: false },
-          data: { refunded: true },
-        });
-        await refundCredits(db, opts.userId, flipped.count);
+        // refund THIS file's credit once (flip + refund in one transaction)
+        await db.$transaction((tx) => refundFailureOnce(tx as never, { projectId, fileName: f.path, userId: opts.userId }));
       }
     }
   };

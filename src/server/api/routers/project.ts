@@ -135,6 +135,7 @@ export const projectRouter = createTRPCRouter({
 
     getCommits: protectedProcedure.input(commitSchema)
         .query(async ({ ctx, input }) => {
+            try {
                 await assertProjectAccess(ctx.db, input.projectId, ctx.userId);
                 return await ctx.db.commit.findMany({
                     where: {
@@ -144,6 +145,13 @@ export const projectRouter = createTRPCRouter({
                         commitDate: "desc"
                     }
                 })
+            } catch (error) {
+                if (error instanceof TRPCError) throw error;
+                console.error(`Failed to fetch commits for project ${input.projectId}:`, error);
+                throw new Error(
+                    `Failed to fetch commits: ${error instanceof Error ? error.message : "Unknown error"}`
+                );
+            }
         }),
     syncCommits: protectedProcedure.input(commitSchema)
         .mutation(async ({ ctx, input }) => {
@@ -166,6 +174,7 @@ export const projectRouter = createTRPCRouter({
                     }
                 })
             } catch (error) {
+                if (error instanceof TRPCError) throw error;
                 console.error(`Failed to save output for project ${input.projectId}:`, error);
                 throw new Error(
                     `Failed to save output: ${error instanceof Error ? error.message : "Unknown error"}`
@@ -189,6 +198,7 @@ export const projectRouter = createTRPCRouter({
                     }
                 })
             } catch (error) {
+                if (error instanceof TRPCError) throw error;
                 console.error(`Failed to fetch questions for project ${input.projectId}:`, error);
                 throw new Error(
                     `Failed to fetch questions: ${error instanceof Error ? error.message : "Unknown error"}`
@@ -209,6 +219,7 @@ export const projectRouter = createTRPCRouter({
                 })
                 return meeting;
             } catch (error) {
+                if (error instanceof TRPCError) throw error; 
                 console.error(`Failed to save meeting for project ${input.projectId}:`, error);
                 throw new Error(
                     `Failed to save meeting: ${error instanceof Error ? error.message : "Unknown error"}`
@@ -229,6 +240,7 @@ export const projectRouter = createTRPCRouter({
                     }
                 })
             } catch (error) {
+                if (error instanceof TRPCError) throw error; 
                 console.error(`Failed to fetch meeting for project ${input.projectId}:`, error);
                 throw new Error(
                     `Failed to fetch meeting: ${error instanceof Error ? error.message : "Unknown error"}`
@@ -276,6 +288,7 @@ export const projectRouter = createTRPCRouter({
                     },
                 })
             } catch (error) {
+                if (error instanceof TRPCError) throw error;
                 console.error(`Failed to delete meeting`, error);
                 throw new Error(
                     `Failed to delete meeting: ${error instanceof Error ? error.message : "Unknown error"}`
@@ -304,6 +317,7 @@ export const projectRouter = createTRPCRouter({
                     data: { deletedAt: new Date() },
                 });
             } catch (error) {
+                if (error instanceof TRPCError) throw error;
                 console.error(`Failed to archive project`, error);
                 throw new Error(
                     `Failed to archive project: ${error instanceof Error ? error.message : "Unknown error"}`
@@ -319,7 +333,7 @@ export const projectRouter = createTRPCRouter({
                     input.projectId,
                     ctx.userId
                 );
-                       
+
                 const project = await ctx.db.project.findUnique({
                     where: { id: input.projectId },
                 });
@@ -339,6 +353,7 @@ export const projectRouter = createTRPCRouter({
                     include: { user: true },
                 });
             } catch (error) {
+                if (error instanceof TRPCError) throw error;
                 console.error(`Failed to fetch team members`, error);
                 throw new Error(
                     `Failed to fetch team members: ${error instanceof Error ? error.message : "Unknown error"}`
@@ -355,6 +370,7 @@ export const projectRouter = createTRPCRouter({
                     select: { credits: true }
                 });
             } catch (error) {
+                if (error instanceof TRPCError) throw error;
                 console.error(`Failed to get user credits`, error);
                 throw new Error(
                     `Failed to get user credits: ${error instanceof Error ? error.message : "Unknown error"}`

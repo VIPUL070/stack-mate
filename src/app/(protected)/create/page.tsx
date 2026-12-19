@@ -15,11 +15,14 @@ const CreatePage = () => {
   const createProject = api.project.createProject.useMutation();
   const checkCreditsCount = api.project.checkCredits.useMutation();
   const indexBatch = api.project.indexBatch.useMutation();
+  const utils = api.useUtils();
+  const syncCommits = api.project.syncCommits.useMutation();
   const refetch = useRefetch();
 
   const hasEnoughCredits = checkCreditsCount.data
-  ? checkCreditsCount.data.fileCount <= (checkCreditsCount.data.userCredits ?? 0)
-  : false;
+    ? checkCreditsCount.data.fileCount <=
+      (checkCreditsCount.data.userCredits ?? 0)
+    : false;
 
   // Keep asking the server for the next batch until nothing is left.
   // Closing the tab is safe: later, call indexBatch again and it resumes.
@@ -37,8 +40,16 @@ const CreatePage = () => {
           description: `${result.failed} files failed (credits refunded). Retry them from the project page.`,
         });
       } else {
-        islandToast.success("Indexing Complete", { description: `${name} is ready to query.` });
+        islandToast.success("Indexing Complete", {
+          description: `${name} is ready to query.`,
+        });
       }
+
+      islandToast.loading("Syncing commits...", { description: "Summarising recent commits" });
+      await syncCommits.mutateAsync({ projectId });
+      await utils.project.getCommits.invalidate({ projectId });
+      islandToast.success("Commits synced");
+      
     } catch (err) {
       islandToast.error("Indexing stopped", {
         description: (err as Error).message || "Press Continue to resume.",
@@ -74,18 +85,18 @@ const CreatePage = () => {
         },
       }
     );
-  }
+  };
 
-function onSubmit(data: CreateFormInput) {
-  if (!checkCreditsCount.data) {
-    checkCreditsCount.mutate({
-      githubUrl: data.repoUrl,
-      githubToken: data.githubToken,
-    });
-  } else if (hasEnoughCredits) {
-    handleCreateProject(data);
+  function onSubmit(data: CreateFormInput) {
+    if (!checkCreditsCount.data) {
+      checkCreditsCount.mutate({
+        githubUrl: data.repoUrl,
+        githubToken: data.githubToken,
+      });
+    } else if (hasEnoughCredits) {
+      handleCreateProject(data);
+    }
   }
-}
 
   return (
     <div className="flex items-center justify-center gap-12 h-full">
@@ -122,13 +133,17 @@ function onSubmit(data: CreateFormInput) {
             />
             {checkCreditsCount.data && (
               <>
-              <div className="mt-4 rounded-md border border-active-primary/30 bg-active-primary/5 p-4 text-active-primary shadow-sm">
-                <div className="flex items-center gap-2">
-                  <Info className="size-4"/>
-                  <p className="text-sm">{checkCreditsCount.data?.summary}</p>
+                <div className="mt-4 rounded-md border border-active-primary/30 bg-active-primary/5 p-4 text-active-primary shadow-sm">
+                  <div className="flex items-center gap-2">
+                    <Info className="size-4" />
+                    <p className="text-sm">{checkCreditsCount.data?.summary}</p>
+                  </div>
+                  <p className="text-sm ml-8">
+                    You have{" "}
+                    <strong>{checkCreditsCount.data?.userCredits}</strong>{" "}
+                    credits remaining.
+                  </p>
                 </div>
-                <p className="text-sm ml-8">You have <strong>{checkCreditsCount.data?.userCredits}</strong> credits remaining.</p>
-              </div>
               </>
             )}
             <div className="h-4"></div>
@@ -136,7 +151,11 @@ function onSubmit(data: CreateFormInput) {
               size="lg"
               type="submit"
               className="bg-active-primary text-active-text"
-              disabled={createProject.isPending || checkCreditsCount.isPending || (!!checkCreditsCount.data && !hasEnoughCredits)}
+              disabled={
+                createProject.isPending ||
+                checkCreditsCount.isPending ||
+                (!!checkCreditsCount.data && !hasEnoughCredits)
+              }
             >
               {createProject.isPending
                 ? "Creating..."

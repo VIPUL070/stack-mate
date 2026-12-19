@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 export default function IndexProgress() {
   const { projectId } = useProject();
   const utils = api.useUtils();
+  const syncCommits = api.project.syncCommits.useMutation();
   const status = api.project.getIndexStatus.useQuery({ projectId }, { enabled: !!projectId });
   const indexBatch = api.project.indexBatch.useMutation();
   const startRetry = api.project.startRetryFailed.useMutation();
@@ -27,6 +28,11 @@ export default function IndexProgress() {
       while (r.remaining > 0) {
         r = await indexBatch.mutateAsync({ projectId, onlyFailed });
         await utils.project.getIndexStatus.invalidate({ projectId });
+      }
+
+      if (!onlyFailed) {
+        await syncCommits.mutateAsync({ projectId });
+        await utils.project.getCommits.invalidate({ projectId });
       }
     } catch (e) {
       setError((e as Error).message);

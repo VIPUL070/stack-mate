@@ -33,6 +33,7 @@ function fakeDb() {
   const failures = new Map<string, { reason: string; attempts: number; refunded: boolean }>();
   const state = { credits: 0, status: "" };
   const db: any = {
+    $transaction: async (fn: any) => fn(db),
     project: {
       findUniqueOrThrow: async () => ({ githubUrl: "https://github.com/a/b", githubToken: null }),
       update: async ({ data }: any) => { state.status = data.indexStatus; },
